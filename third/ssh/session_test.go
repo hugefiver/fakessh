@@ -13,10 +13,11 @@ import (
 	"io"
 	"math/rand"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 
-	"golang.org/x/term"
+	"github.com/hugefiver/fakessh/third/ssh/terminal"
 )
 
 type serverType func(Channel, <-chan *Request, *testing.T)
@@ -314,6 +315,47 @@ func TestUnknownExitSignal(t *testing.T) {
 	}
 }
 
+func TestExitSignalSanitizesError(t *testing.T) {
+	const (
+		signal = "TERM\x1b[2J"
+		errmsg = "bye\r\n\x1b]0;title\a"
+	)
+	conn := dial(func(ch Channel, in <-chan *Request, t *testing.T) {
+		defer ch.Close()
+		shell := newServerShell(ch, in, "> ")
+		readLine(shell, t)
+		sig := exitSignalMsg{Signal: signal, Errmsg: errmsg}
+		if _, err := ch.SendRequest("exit-signal", false, Marshal(&sig)); err != nil {
+			t.Errorf("unable to send signal: %v", err)
+		}
+	}, t)
+	defer conn.Close()
+	session, err := conn.NewSession()
+	if err != nil {
+		t.Fatalf("Unable to request new session: %v", err)
+	}
+	defer session.Close()
+	if err := session.Shell(); err != nil {
+		t.Fatalf("Unable to execute command: %v", err)
+	}
+	err = session.Wait()
+	e, ok := err.(*ExitError)
+	if !ok {
+		t.Fatalf("expected *ExitError but got %T", err)
+	}
+	if e.Signal() != signal || e.Msg() != errmsg {
+		t.Errorf("got signal %q and msg %q, want %q and %q", e.Signal(), e.Msg(), signal, errmsg)
+	}
+	got := e.Error()
+	want := `Process exited with status 128 from signal "TERM\x1b[2J". Reason was: "bye\r\n\x1b]0;title\a"`
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if bad := "\n\r\a\x1b"; strings.ContainsAny(got, bad) {
+		t.Errorf("got %q, want none of %q", got, bad)
+	}
+}
+
 func TestExitWithoutStatusOrSignal(t *testing.T) {
 	conn := dial(exitWithoutSignalOrStatus, t)
 	defer conn.Close()
@@ -452,8 +494,8 @@ func handleTerminalRequests(in <-chan *Request) {
 	}
 }
 
-func newServerShell(ch Channel, in <-chan *Request, prompt string) *term.Terminal {
-	term := term.NewTerminal(ch, prompt)
+func newServerShell(ch Channel, in <-chan *Request, prompt string) *terminal.Terminal {
+	term := terminal.NewTerminal(ch, prompt)
 	go handleTerminalRequests(in)
 	return term
 }
@@ -546,7 +588,7 @@ func fixedOutputHandler(ch Channel, in <-chan *Request, t *testing.T) {
 	sendStatus(0, ch, t)
 }
 
-func readLine(shell *term.Terminal, t *testing.T) {
+func readLine(shell *terminal.Terminal, t *testing.T) {
 	if _, err := shell.ReadLine(); err != nil && err != io.EOF {
 		t.Errorf("unable to read line: %v", err)
 	}

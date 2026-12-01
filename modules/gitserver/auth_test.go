@@ -153,11 +153,12 @@ func TestPublicKeyCallbackRejectsAuthorizedCertificateBlob(t *testing.T) {
 	keySigner, _ := genEd25519Signer(t)
 	caSigner, _ := genEd25519Signer(t)
 	cert := &ssh.Certificate{
-		Key:         keySigner.PublicKey(),
-		CertType:    ssh.UserCert,
-		KeyId:       "expired-with-options",
-		ValidAfter:  1,
-		ValidBefore: 2,
+		Key:             keySigner.PublicKey(),
+		CertType:        ssh.UserCert,
+		KeyId:           "expired-with-options",
+		ValidAfter:      1,
+		ValidBefore:     2,
+		ValidPrincipals: []string{"git"},
 		Permissions: ssh.Permissions{
 			CriticalOptions: map[string]string{"force-command": "git-upload-pack"},
 		},

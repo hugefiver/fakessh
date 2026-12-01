@@ -1,7 +1,9 @@
 # Code review and upstream maintenance register
 
-Review date: 2026-09-19. Baseline: `third/ssh/commit.txt`, x/crypto `v0.55.0`,
-commit `f44d03d253a1503e51b059ca880867c51d878242`.
+Review date: 2026-09-19. Initial review baseline: `third/ssh/commit.txt`, x/crypto
+`v0.55.0`, commit `f44d03d253a1503e51b059ca880867c51d878242`. Current vendored
+revision: x/crypto `v0.59.0`, commit `6c966a7517bfc4fa0f268afb1fe663013ed932a5`
+(synchronized 2026-12-01; see the record below).
 
 This register separates first-party repairs from findings retained in vendored
 code. The initial review was source-based, not a claim that every reported
@@ -12,8 +14,8 @@ local patches, tests, fixtures, or version metadata.
 
 | ID | Status at checked revision | Location and finding | Evidence required at next synchronization |
 | --- | --- | --- | --- |
-| SSH-UP-001 | Open in local vendored source; upstream fix availability not checked | `third/ssh/handshake.go`, `handshakeTransport.readLoop`; `third/ssh/server.go`, `NewServerConn`: delivery into the bounded `incoming` queue can remain blocked after authentication fails. Closing the socket does not unblock a Go channel send; the read/key-exchange goroutines can remain alive. | Verify that shutdown interrupts queued delivery and that failed authentication terminates the handshake goroutines, including a full incoming queue. Inspect the caller's error cleanup as well as transport shutdown. |
-| SSH-UP-002 | Open in local vendored source; upstream fix availability not checked | `third/ssh/mux.go`, `mux.onePacket`; `third/ssh/channel.go`, `channel.handlePacket`: an unsupported message in the connection phase can be interpreted as a channel packet and queued to `ch.msg` without a consumer. Full-queue sends can prevent mux teardown. | Verify message-type validation before channel routing, rejection of unsupported channel-stage messages, and bounded shutdown when the peer closes. |
+| SSH-UP-001 | Open at x/crypto `v0.59.0` (checked 2026-12-01, source inspection) | `third/ssh/handshake.go`, `handshakeTransport.readLoop`; `third/ssh/server.go`, `NewServerConn`: delivery into the bounded `incoming` queue (`chanSize` 16) can remain blocked after authentication fails. Closing the socket does not unblock the Go channel send in `readLoop`; the read and key-exchange goroutines can remain alive. Unchanged in the `v0.55.0..v0.59.0` diff. | Verify that shutdown interrupts queued delivery and that failed authentication terminates the handshake goroutines, including a full incoming queue. Inspect the caller's error cleanup as well as transport shutdown. |
+| SSH-UP-002 | Partially addressed at x/crypto `v0.59.0` (checked 2026-12-01); remaining path open | `third/ssh/channel.go`, `channel.handlePacket`: at `v0.59.0` messages other than open confirm/failure are dropped on unestablished channels, unexpected message types on established channels return an error that tears down the mux (`TestChannelBogusMessageTearsDownMux`, `TestChannelUndecided*`, `TestChannelRejectedInboundDropsTraffic`), and request success/failure replies are dropped unless a request is pending. Remaining: `ch.incomingRequests <- &req` and the open confirm/failure `ch.msg <- msg` sends are still blocking; a peer that floods channel requests on a channel whose application does not consume them can still stall the mux read loop. `fakessh` drains accepted channel requests with `ssh.DiscardRequests` (`ssh.go`). | Verify message-type validation before channel routing, rejection of unsupported channel-stage messages, and bounded shutdown when the peer closes, including a full `incomingRequests` queue. |
 
 Both findings are availability/resource-lifecycle risks. The first-party TCP
 deadlines and cleanup changes below **do not unblock these internal Go channel
@@ -36,6 +38,44 @@ containing:
 Recheck previously fixed entries too: local patch merging can reintroduce a
 problem. General test success alone does not close an entry. See
 [`third/AGENTS.md`](../third/AGENTS.md) for synchronization rules.
+
+### Synchronization record — 2026-12-01
+
+- Previous and target: `v0.55.0` (`f44d03d2`) → `v0.59.0`
+  (`6c966a75`), `ssh/` plus `internal/poly1305` and `internal/testenv`; the two
+  internal packages have no upstream change in this range. Check date 2026-12-01.
+- SSH-UP-001: open, unchanged upstream. SSH-UP-002: partially addressed
+  upstream; the blocking `incomingRequests`/`ch.msg` sends remain open. No
+  downstream patch was added for either finding. See the table above for the
+  source evidence.
+- Relevant upstream changes in the merged local tree: CBC EtM MAC handling and
+  padding checks in `cipher.go` (local hooks intact: `streamPacketCipher`
+  padding fields, `fillPadding`, corrupt-padlen checks, GCM/chacha short-packet
+  classification); `readVersion` now ignores up to `maxPreVersionLines` 1024
+  pre-version lines in the non-OpenSSH path (the local `readVersionOpenSSH`
+  path is unchanged); ML-DSA key and certificate algorithms (`mldsa*.go`);
+  DSA parsing and agent support removed; `Certificate.SignCert` now rejects an
+  empty `ValidPrincipals` (the gitserver certificate-rejection test fixture
+  was updated to carry a principal; the first-party rule that certificates never
+  authenticate is unchanged); `channel.handlePacket` hardening; peer-controlled
+  strings quoted in error messages.
+- Import rewrites and local feature patches: intact. `cipher.go`, `server.go`,
+  `transport.go`, and `transport_test.go` were merged three-way against the
+  `v0.55.0` base; the only conflicts were two both-added blocks in
+  `transport.go`/`transport_test.go`, both kept. `testdata` matches upstream
+  `v0.59.0` byte for byte (upstream regenerated the recordings for the quoted
+  error messages); no local-patch churn.
+- Drift from the previous synchronization was corrected: `agent/client.go` and
+  `session_test.go` had remained at a pre-`v0.55.0` state; they now match
+  `v0.59.0`. `third/ssh/internal/poly1305` is already newer than both tags
+  (riscv64 assembly, `_asm/go.mod` at x/crypto `v0.52.0`) and was left
+  untouched.
+- Verification (Windows/amd64, Go 1.27.4): `go build ./...`, `go vet ./...`,
+  `go test ./third/ssh/...`, `go test ./...`, and
+  `go test -tags "no_gitserver no_fakeshell" ./...` passed after the fixture
+  update. Not run: race checks, Unix execution, and targeted reproductions for
+  SSH-UP-001/002. The application's timeout and channel-lifecycle assumptions
+  were not re-reviewed against the `channel.go` changes.
 
 ## First-party remediation
 
