@@ -3,11 +3,11 @@
     "fakessh-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1792661621,
-        "narHash": "sha256-wqYcROSzz8LiMNkgpAXJE8+Q9Fa9ghHOj4slN5Y/ZXE=",
+        "lastModified": 1796466543,
+        "narHash": "sha256-jvh68sX38SDiQH8kqgGjQ/LjyBx2qw7wyHj3jHWsiHc=",
         "owner": "hugefiver",
         "repo": "fakessh",
-        "rev": "f5b142ff2b108965bf717cba816c245dcaa42e1e",
+        "rev": "b7fb5244085ec0d1078573cec3d9c08f876740fe",
         "type": "github"
       },
       "original": {
@@ -37,11 +37,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795991173,
-        "narHash": "sha256-fDVKwl16gt/oK3YEHk5bTty79n9Hjz+ysV/89W5Rt54=",
+        "lastModified": 1796606491,
+        "narHash": "sha256-YhYWpfioR9hCv0RNZTwewnyUK0/ruP3zRmQ7wctCSTQ=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "196da2b05cc76258c89fde68c8f4bc07cc5a894f",
+        "rev": "cb0825c061d17a0112b0dadcf49b680a896fefc4",
         "type": "github"
       },
       "original": {
